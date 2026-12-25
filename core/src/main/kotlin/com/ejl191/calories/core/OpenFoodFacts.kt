@@ -5,7 +5,12 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** Packaged foods entered by volunteers. Values can be wrong or missing, so records without energy are left out. */
-class OpenFoodFacts(private val http: Http, private val base: HttpUrl = "https://world.openfoodfacts.org/".toHttpUrl()) {
+class OpenFoodFacts(
+    private val http: Http,
+    private val base: HttpUrl = "https://world.openfoodfacts.org/".toHttpUrl(),
+    /** Searching by name is a service of its own. The main site keeps its older search for signed-in people. */
+    private val finder: HttpUrl = "https://search.openfoodfacts.org/".toHttpUrl(),
+) {
 
     /** Null when nobody has added this product, or its record has no calories. */
     suspend fun product(barcode: String): Food? {
@@ -18,12 +23,18 @@ class OpenFoodFacts(private val http: Http, private val base: HttpUrl = "https:/
         return food(answer["product"], barcode)
     }
 
-    /** The service allows ten of these a minute and asks apps not to search on every keystroke. */
-    suspend fun search(words: String): List<Food> {
-        val url = base.newBuilder().addPathSegments("cgi/search.pl")
-            .addQueryParameter("search_terms", words).addQueryParameter("search_simple", "1").addQueryParameter("action", "process")
-            .addQueryParameter("json", "1").addQueryParameter("page_size", "30").addQueryParameter("fields", FIELDS).build()
-        return http.json(url)["products"].list().mapNotNull { food(it, null) }.distinctBy { it.id }
+    /**
+     * Only for when the person asks. The service is not meant for searching on every keystroke.
+     * @param language Two letters, such as "fr". Names in English are searched as well.
+     */
+    suspend fun search(words: String, language: String = "en"): List<Food> {
+        // Punctuation and capital AND, OR and NOT are commands there.
+        val plain = words.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.isNotEmpty() }.joinToString(" ")
+        if (plain.isEmpty()) return emptyList()
+        val url = finder.newBuilder().addPathSegment("search")
+            .addQueryParameter("q", plain).addQueryParameter("langs", listOf(language, "en").distinct().joinToString(","))
+            .addQueryParameter("page_size", "40").addQueryParameter("fields", FIELDS).build()
+        return http.json(url)["hits"].list().mapNotNull { food(it, null) }.distinctBy { it.id }
     }
 
     private fun food(p: JsonElement?, asked: String?): Food? {
@@ -47,10 +58,9 @@ class OpenFoodFacts(private val http: Http, private val base: HttpUrl = "https:/
         val nutrients = hundred ?: read("_serving") ?: return null
         // Nothing holds more than 900 kcal in 100 g, the energy of pure fat. Such a record is a typing mistake.
         if (hundred != null && hundred.kcal > 905) return null
-        val described = p["serving_size"].text()?.trim()?.takeIf { it.isNotEmpty() && it.length <= 40 }
-        val label = if (described != null) "${Food.SERVING} ($described)" else Food.SERVING
+        val label = portion(p["serving_size"].text().orEmpty())
         return Food(
-            id = "off:$code", name = name.take(120), brand = p["brands"].text()?.substringBefore(',')?.trim().orEmpty(), basis = basis,
+            id = "off:$code", name = name.take(120), brand = brand(p["brands"]), basis = basis,
             per = if (basis == Basis.SERVING) 1.0 else 100.0, nutrients = nutrients,
             portions = when {
                 basis == Basis.SERVING -> listOf(Measure(label, 1.0))
@@ -61,7 +71,19 @@ class OpenFoodFacts(private val http: Http, private val base: HttpUrl = "https:/
         )
     }
 
+    /** The first brand. Products list them in one text, and search as names marked by language: "xx:Chobani". */
+    private fun brand(e: JsonElement?) = (e.text() ?: e.list().firstOrNull().text()).orEmpty().substringBefore(',').replace(LANGUAGE, "").trim()
+
     companion object {
+        /** Names one portion from the label's wording: "1 bar (68 g)" is "bar (68 g)", and "2 bars (42 g)" is "serving (2 bars, 42 g)". */
+        internal fun portion(described: String): String {
+            val s = described.trim().replace(Regex("""\.0+(?!\d)"""), "")
+            if (s.isEmpty() || s.length > 40) return Food.SERVING
+            if (s.matches(Regex("""1 \p{L}{3}.*"""))) return s.substring(2)
+            return "${Food.SERVING} (${s.replace(Regex("""\s*\("""), ", ").replace(")", "")})"
+        }
+
+        private val LANGUAGE = Regex("^[a-z]{2}:")
         private const val FIELDS =
             "code,product_name,brands,nutriments,serving_size,serving_quantity,serving_quantity_unit,product_quantity_unit,nutrition_data_per"
 

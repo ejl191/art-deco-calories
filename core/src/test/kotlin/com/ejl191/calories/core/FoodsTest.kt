@@ -10,7 +10,7 @@ import java.io.IOException
 
 class FoodsTest {
     private val server = MockWebServer()
-    private val off by lazy { server.start(); OpenFoodFacts(Http(retryDelays = listOf(1)), server.url("/")) }
+    private val off by lazy { server.start(); OpenFoodFacts(Http(retryDelays = listOf(1)), server.url("/"), server.url("/")) }
 
     @After fun stop() = server.shutdown()
 
@@ -86,18 +86,29 @@ class FoodsTest {
     }
 
     @Test fun `search keeps usable records and reads drinks by volume`() = runBlocking {
-        server.enqueue(MockResponse().setBody("""{"products":[
-            {"code":"5","product_name":"Cola","serving_quantity":330,"serving_quantity_unit":"ml","nutriments":{"energy_100g":180,"carbohydrates_100g":10.6,"salt_100g":0.05}},
+        server.enqueue(MockResponse().setBody("""{"hits":[
+            {"code":"5","product_name":"Cola","brands":["xx:Fizz","xx:Other"],"serving_quantity":330,"serving_quantity_unit":"ml","nutriments":{"energy_100g":180,"carbohydrates_100g":10.6,"salt_100g":0.05}},
             {"code":"6","product_name":"","nutriments":{"energy-kcal_100g":10}},
             {"code":"7","product_name":"Impossible","nutriments":{"energy-kcal_100g":4000}},
             {"code":"8","product_name":"Bar","serving_size":"1 bar","nutriments":{"energy-kcal_serving":190,"proteins_serving":10}}]}"""))
-        val found = off.search("cola & lime")
-        assertEquals("cola & lime", server.takeRequest().requestUrl!!.queryParameter("search_terms"))
+        val found = off.search("Crème-cola AND \"lime:", "fr")
+        val asked = server.takeRequest().requestUrl!!
+        assertEquals("/search" to "crème cola and lime", asked.encodedPath to asked.queryParameter("q"))
+        assertEquals("fr,en", asked.queryParameter("langs"))
+        assertEquals("Fizz", found[0].brand)
         assertEquals(listOf("Cola", "Bar"), found.map { it.name })
         assertEquals(Basis.VOLUME, found[0].basis)
         assertEquals(43.02, found[0].nutrients.kcal, 0.01)
         assertEquals(20.0, found[0].nutrients.sodium!!, 0.001)
-        assertEquals(Basis.SERVING to "serving (1 bar)", found[1].basis to found[1].portions.single().label)
+        assertEquals(Basis.SERVING to "bar", found[1].basis to found[1].portions.single().label)
+    }
+
+    @Test fun `portions are named from the label's wording`() {
+        val names = mapOf(
+            "1 serving (160 g)" to "serving (160 g)", "1 bar (68 g)" to "bar (68 g)", "0.25 pot (125 g)" to "serving (0.25 pot, 125 g)",
+            "2 cookies (30 g)" to "serving (2 cookies, 30 g)", "500.0g" to "serving (500g)", "1 g" to "serving (1 g)", "" to "serving",
+        )
+        assertEquals(names, names.mapValues { OpenFoodFacts.portion(it.key) })
     }
 
     @Test(expected = IOException::class) fun `an error page is not mistaken for data`(): Unit = runBlocking {

@@ -127,9 +127,19 @@ class Units(val choice: UnitChoice, private val locale: Locale = Locale.US) {
 
     /** "2 servings", "1.5 cup, diced", "150 g". */
     fun serving(s: Serving): String {
-        val label = if (s.amount != 1.0 && s.measure.label.startsWith(Food.SERVING) && !s.measure.label.startsWith("servings"))
-            "servings" + s.measure.label.removePrefix(Food.SERVING) else s.measure.label
-        return "${number(s.amount, 2)} $label"
+        val label = s.measure.label
+        // "2 × 6 oz container", as "2 6 oz" would read as 26.
+        val times = if (s.amount != 1.0 && label.firstOrNull()?.isDigit() == true) "× " else ""
+        return "${number(s.amount, 2)} $times${if (s.amount > 1) plural(label) else label}"
+    }
+
+    /** "egg" becomes "eggs", and "cup, cooked" becomes "cups, cooked". Units and sizes stay as they are. */
+    internal fun plural(label: String): String {
+        val end = Regex(""",| \(""").find(label)?.range?.first ?: label.length
+        val head = label.substring(0, end)
+        val last = head.substringAfterLast(' ').substringAfterLast('/').lowercase()
+        if (last.length < 3 || !last.all { it.isLetter() } || last in SAME_FOR_MANY || last.endsWith("s")) return label
+        return head + (if (last.endsWith("ch") || last.endsWith("sh") || last.endsWith("x")) "es" else "s") + label.substring(end)
     }
 
     /** Up to [digits] decimals, dropping trailing zeros. */
@@ -145,6 +155,7 @@ class Units(val choice: UnitChoice, private val locale: Locale = Locale.US) {
         number(v, digits).replace(java.text.DecimalFormatSymbols.getInstance(locale).groupingSeparator.toString(), "")
 
     companion object {
+        private val SAME_FOR_MANY = setOf("tbsp", "tsp", "small", "medium", "large", "regular", "whole", "half", "individual", "miniature", "spaghetti")
         /** Reads what a person typed. Accepts a comma or a point as the decimal mark. Null if it is not a number. */
         fun parse(typed: String): Double? = typed.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
     }

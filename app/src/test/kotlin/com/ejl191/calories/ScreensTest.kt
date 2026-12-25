@@ -14,6 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -100,10 +101,11 @@ class ScreensTest {
     }
 
     @Test fun `search shows everyday foods, then packaged ones on request`() {
+        val everyday = FoodLibrary.read(RuntimeEnvironment.getApplication().assets.open("usda.tsv").bufferedReader())
         pages = listOf(Page.Add("$today", Meal.SNACKS))
         show()
         rule.onNodeWithText("Search foods or type a barcode").performTextInput("rice")
-        finds = Finds("rice", known = listOf(KnownFood(Fixtures.rice, false, null)), library = listOf(Fixtures.oatmeal, Fixtures.blueberries))
+        finds = Finds("rice", known = listOf(KnownFood(Fixtures.rice, false, null)), library = everyday.search("rice"))
         online = Online("rice", foods = listOf(Fixtures.bar))
         rule.waitForIdle()
         shot("search")
@@ -116,6 +118,14 @@ class ScreensTest {
         rule.onNodeWithText("rice").performTextReplacement("0737628064502")
         rule.onNodeWithText("Look up barcode 0737628064502").performClick()
         assertEquals("barcode 0737628064502", asked.last())
+    }
+
+    @Test fun `a real food with many measures`() {
+        val everyday = FoodLibrary.read(RuntimeEnvironment.getApplication().assets.open("usda.tsv").bufferedReader())
+        val food = everyday.search("chicken breast baked").first()
+        pages = listOf(Page.Amount("$today", Meal.DINNER, Item(food, food.usual(Units(settings.units)))))
+        show()
+        shot("amount-everyday")
     }
 
     @Test fun `choosing an amount updates the numbers`() {

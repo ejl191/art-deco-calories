@@ -41,7 +41,7 @@ class LaunchTest {
     @Test fun `a scanned product that nobody has listed becomes a food from its label`() {
         val server = MockWebServer()
         server.enqueue(MockResponse().setResponseCode(404).setBody("{}"))
-        app.openFoodFacts = OpenFoodFacts(Http(), server.url("/"))
+        app.openFoodFacts = OpenFoodFacts(Http(), server.url("/"), server.url("/"))
         val widget = placeWidget()
         val photo = Uri.fromFile(File(app.cacheDir, "label.jpg").apply {
             outputStream().use { Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 80, it) }

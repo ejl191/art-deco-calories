@@ -59,7 +59,13 @@ class UnitsTest {
     @Test fun `servings read naturally`() {
         assertEquals("2 servings (2/3 cup)", us.serving(Serving(2.0, Measure("serving (2/3 cup)", 55.0))))
         assertEquals("1 serving", us.serving(Serving(1.0, Measure("serving", 1.0))))
-        assertEquals("1.5 cup, diced", us.serving(Serving(1.5, Measure("cup, diced", 132.0))))
+        assertEquals("1.5 cups, diced", us.serving(Serving(1.5, Measure("cup, diced", 132.0))))
+        fun two(label: String) = us.serving(Serving(2.0, Measure(label, 1.0)))
+        assertEquals(
+            listOf("2 eggs", "2 medium breasts", "2 small/regular fillets", "2 medium", "2 fl oz", "2 × 6 oz containers", "2 tbsp", "2 sandwiches", "2 bars (68 g)", "2 pieces"),
+            listOf("egg", "medium breast", "small/regular fillet", "medium", "fl oz", "6 oz container", "tbsp", "sandwich", "bar (68 g)", "pieces").map(::two),
+        )
+        assertEquals("0.5 cup, diced", us.serving(Serving(0.5, Measure("cup, diced", 132.0))))
         assertEquals("150 g", us.serving(Serving(150.0, Measure("g", 1.0))))
     }
 

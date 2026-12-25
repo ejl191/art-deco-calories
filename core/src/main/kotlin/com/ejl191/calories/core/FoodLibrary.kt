@@ -26,7 +26,7 @@ object FoodSearch {
 
     private val TYPICAL = listOf("typical")
     private val RAW = listOf("raw")
-    private val PLAIN = setOf("typical", "whole", "raw", "fresh", "cooked", "plain", "no added fat", "skin not eaten", "regular", "from restaurant or fast food")
+    private val PLAIN = setOf("typical", "whole", "raw", "fresh", "cooked", "plain", "no added fat", "skin not eaten", "regular", "from raw", "from restaurant or fast food")
     /** Other names for foods in the USDA list, British ones above all. */
     private val SAME = mapOf(
         "donut" to "doughnut", "yoghurt" to "yogurt", "aubergine" to "eggplant", "courgette" to "zucchini", "prawn" to "shrimp",
@@ -37,7 +37,7 @@ object FoodSearch {
     private val MARKS = Regex("\\p{M}+")
     private val APOSTROPHES = Regex("['’]")
     /** Typed out of habit, so a food without them still matches. */
-    private val SMALL = setOf("a", "an", "and", "of", "the", "with", "in", "some")
+    private val SMALL = setOf("a", "an", "and", "of", "the", "with", "in", "some", "or", "from")
     private val BREAKS = Regex("[^\\p{L}\\p{N}]+")
 
     fun words(s: String): List<String> {
@@ -72,7 +72,7 @@ object FoodSearch {
             else -> 0
         }
         // Among equal matches, the plainest food is usually the one meant.
-        val details = title.parts.sumOf { p -> if (p.plain) 0 else p.roots.count { it !in all } }
+        val details = title.parts.sumOf { p -> if (p.plain) 0 else p.words.indices.count { p.roots[it] !in all && p.words[it] !in SMALL } }
         return match / query.size + subject - 14 * details - title.parts.size + title.likely
     }
 

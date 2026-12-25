@@ -28,6 +28,7 @@ class EverydayFoodsTest {
             egg = Egg, whole, cooked, typical = 88
             eggs = Egg, whole, cooked, typical = 88
             chicken breast = Chicken breast, typical, skin not eaten = 173
+            baked chicken breast = Chicken breast, baked, broiled, or roasted, skin not eaten, from raw = 193
             rice = Rice, cooked, typical = 152
             white rice = Rice, white, cooked, no added fat = 152
             banana = Banana, raw = 122

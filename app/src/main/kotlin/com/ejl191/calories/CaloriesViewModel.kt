@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.time.LocalDate
+import java.util.Locale
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CaloriesViewModel(app: Application, private val handle: SavedStateHandle) : AndroidViewModel(app), Actions {
@@ -150,7 +151,7 @@ class CaloriesViewModel(app: Application, private val handle: SavedStateHandle) 
         searching = viewModelScope.launch {
             online.value = Online(query.value, busy = true)
             online.value = try {
-                val foods = calories.openFoodFacts.search(q)
+                val foods = calories.openFoodFacts.search(q, Locale.getDefault().language)
                 Online(query.value, foods = foods, message = if (foods.isEmpty()) "No packaged foods match. Try fewer words, or photograph the label." else null)
             } catch (e: IOException) {
                 Online(query.value, message = unreachable(e))
