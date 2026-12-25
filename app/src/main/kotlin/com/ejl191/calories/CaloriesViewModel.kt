@@ -34,7 +34,11 @@ class CaloriesViewModel(app: Application, private val handle: SavedStateHandle) 
     private fun go(change: (List<Page>) -> List<Page>) { handle["pages"] = Json.encodeToString(change(decode(stack.value))) }
 
     override fun open(page: Page) {
-        if (page is Page.Add) { find(""); online.value = Online() }
+        if (page is Page.Add) {
+            find("")
+            online.value = Online()
+            viewModelScope.launch(io) { calories.library } // Reads the foods now, so the first search is quick.
+        }
         if (page is Page.Edit) labels.value = Label(labels.value.number)
         go { it + page }
     }
@@ -128,7 +132,7 @@ class CaloriesViewModel(app: Application, private val handle: SavedStateHandle) 
             val starred = favorites.map { it.food.id }.toSet()
             if (q.isBlank()) Finds(q, favorites, diary.recent(), diary.ownFoods(), diary.meals(), starred = starred)
             else {
-                val known = FoodSearch.rank(q, diary.allFoods(), 15) { FoodSearch.words(it.food.name + " " + it.food.brand) }
+                val known = FoodSearch.rank(q, diary.allFoods(), 15) { FoodSearch.Title(it.food.name, it.food.brand) }
                 val seen = known.map { it.food.id }.toSet()
                 Finds(q, known = known, library = calories.library.search(q).filterNot { it.id in seen }, starred = starred)
             }

@@ -4,44 +4,82 @@ import java.io.BufferedReader
 import java.text.Normalizer
 import java.util.Locale
 
-/** Matches foods against typed words. Each word must start some word of the food's name or brand. */
+/**
+ * Matches foods against typed words. Each word must match, or start, some word of the food's name or brand.
+ *
+ * Names put the food first and details after commas, as USDA does: "Rice, white, cooked". So "rice" should find that
+ * before "Rice cake", where rice is only part of the food.
+ */
 object FoodSearch {
-    fun words(s: String): List<String> = Normalizer.normalize(s, Normalizer.Form.NFD).replace(MARKS, "")
-        .lowercase(Locale.ROOT).split(BREAKS).filter { it.isNotEmpty() }
+    /** A name prepared for matching. */
+    class Title(name: String, brand: String = "") {
+        internal class Part(val words: List<String>) {
+            val roots = words.map(::root)
+            /** Says nothing that sets the food apart from what people usually mean. */
+            val plain = words.joinToString(" ") in PLAIN
+        }
 
-    /** Lets "eggs" find "Egg" and "berries" find "Berry". */
-    private fun stem(w: String) = when {
-        w.length > 4 && w.endsWith("ies") -> w.dropLast(3)
-        w.length > 4 && w.endsWith("oes") -> w.dropLast(2)
-        w.length > 3 && w.endsWith("s") && !w.endsWith("ss") -> w.dropLast(1)
-        else -> w
+        internal val parts = (name.split(',', ';') + brand).map { Part(words(it)) }.filter { it.words.isNotEmpty() }
+        /** The version people most likely mean, among otherwise equal ones. */
+        internal val likely = if (parts.any { it.words == TYPICAL }) 6 else if (parts.any { it.words == RAW }) 5 else 0
+    }
+
+    private val TYPICAL = listOf("typical")
+    private val RAW = listOf("raw")
+    private val PLAIN = setOf("typical", "whole", "raw", "fresh", "cooked", "plain", "no added fat", "skin not eaten", "regular", "from restaurant or fast food")
+    /** Other names for foods in the USDA list, British ones above all. */
+    private val SAME = mapOf(
+        "donut" to "doughnut", "yoghurt" to "yogurt", "aubergine" to "eggplant", "courgette" to "zucchini", "prawn" to "shrimp",
+        "porridge" to "oatmeal", "crisp" to "chip", "mince" to "ground", "minced" to "ground", "coriander" to "cilantro", "rocket" to "arugula",
+        "sweetcorn" to "corn", "whisky" to "whiskey", "wholemeal" to "wheat", "beetroot" to "beet", "swede" to "rutabaga", "coke" to "cola",
+        "garbanzo" to "chickpea", "capsicum" to "pepper", "bell" to "sweet",
+    ).entries.associate { root(it.key) to root(it.value) }
+    private val MARKS = Regex("\\p{M}+")
+    private val APOSTROPHES = Regex("['’]")
+    /** Typed out of habit, so a food without them still matches. */
+    private val SMALL = setOf("a", "an", "and", "of", "the", "with", "in", "some")
+    private val BREAKS = Regex("[^\\p{L}\\p{N}]+")
+
+    fun words(s: String): List<String> {
+        val plain = if (s.all { it.code < 128 }) s else Normalizer.normalize(s, Normalizer.Form.NFD).replace(MARKS, "")
+        return plain.lowercase(Locale.ROOT).replace(APOSTROPHES, "").split(BREAKS).filter { it.isNotEmpty() }
+    }
+
+    /** The same for singular and plural: eggs and egg, berries and berry, cookies and cookie, peaches and peach. */
+    internal fun root(w: String): String {
+        val one = if (w.length > 3 && w.endsWith('s') && !w.endsWith("ss")) w.dropLast(1) else w
+        return if (one.length > 3 && one.endsWith("ie")) one.dropLast(2) + "y" else if (one.length > 3 && one.endsWith('e')) one.dropLast(1) else one
     }
 
     /** Higher is better. Null means no match. */
-    fun score(query: List<String>, name: List<String>): Int? {
+    fun score(query: List<String>, title: Title): Int? {
         if (query.isEmpty()) return null
-        var score = 0
-        for (q in query) {
-            val s = stem(q)
-            var best = 0
-            for ((i, w) in name.withIndex()) if (w.startsWith(s)) {
-                val whole = stem(w) == s
-                best = maxOf(best, (if (whole) 60 else 20) + (if (i == 0) 40 else if (i == 1) 10 else 0))
+        val roots = query.map { root(it).let { r -> listOfNotNull(r, SAME[r]) } }
+        val all = roots.flatten().toSet()
+        var match = 0
+        for ((i, q) in query.withIndex()) {
+            match += when {
+                title.parts.any { p -> roots[i].any { it in p.roots } } -> 600
+                title.parts.any { p -> p.words.any { it.startsWith(q) } } -> 200
+                else -> return null
             }
-            if (best == 0) return null
-            score += best
+        }
+        fun covered(p: Title.Part?) = p != null && p.roots.all { it in all }
+        val subject = when {
+            covered(title.parts.first()) -> 400
+            covered(title.parts.getOrNull(1)) -> 380 // "Fish, salmon" for salmon.
+            title.parts.first().let { it.roots.first() in all || it.words.first().startsWith(query.first()) } -> 100
+            else -> 0
         }
         // Among equal matches, the plainest food is usually the one meant.
-        return score * 10 / query.size - name.size * 12 + if ("raw" in name) 15 else 0
+        val details = title.parts.sumOf { p -> if (p.plain) 0 else p.roots.count { it !in all } }
+        return match / query.size + subject - 14 * details - title.parts.size + title.likely
     }
 
-    fun <T> rank(query: String, foods: List<T>, limit: Int, name: (T) -> List<String>): List<T> {
-        val q = words(query)
-        return foods.mapNotNull { f -> score(q, name(f))?.let { f to it } }.sortedByDescending { it.second }.take(limit).map { it.first }
+    fun <T> rank(query: String, foods: List<T>, limit: Int, title: (T) -> Title): List<T> {
+        val q = words(query).let { all -> all.filter { it !in SMALL }.ifEmpty { all } }
+        return foods.mapNotNull { f -> score(q, title(f))?.let { f to it } }.sortedByDescending { it.second }.take(limit).map { it.first }
     }
-
-    private val MARKS = Regex("\\p{M}+")
-    private val BREAKS = Regex("[^\\p{L}\\p{N}]+")
 }
 
 /**
@@ -50,12 +88,12 @@ object FoodSearch {
  * then portions as "label=grams" separated by "|". Amounts are per 100 g.
  */
 class FoodLibrary(private val foods: List<Food>) {
-    private class Indexed(val food: Food, val words: List<String>)
+    private class Indexed(val food: Food, val title: FoodSearch.Title)
 
-    private val index = foods.map { Indexed(it, FoodSearch.words(it.name)) }
+    private val index = foods.map { Indexed(it, FoodSearch.Title(it.name)) }
     val size get() = foods.size
 
-    fun search(query: String, limit: Int = 40): List<Food> = FoodSearch.rank(query, index, limit) { it.words }.map { it.food }
+    fun search(query: String, limit: Int = 40): List<Food> = FoodSearch.rank(query, index, limit) { it.title }.map { it.food }
 
     companion object {
         fun read(input: BufferedReader): FoodLibrary = FoodLibrary(

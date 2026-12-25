@@ -45,7 +45,7 @@ fun SettingsScreen(settings: Settings, u: Units, actions: Actions) = Column(
         Text("Searches and barcodes go to Open Food Facts when you look up a packaged food. Label photos are read on the phone and never uploaded. Google's text and barcode readers may send Google statistics about how well they work.", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium)
     }
     Panel("Sources") {
-        Text("Everyday foods: US Department of Agriculture, FoodData Central.", style = MaterialTheme.typography.bodyMedium)
+        Text("Everyday foods: US Department of Agriculture, FoodData Central. \"Typical\" marks an average, for when you do not know the details.", style = MaterialTheme.typography.bodyMedium)
         Text("Packaged foods: Open Food Facts (openfoodfacts.org), under the Open Database License. Volunteers enter these, so check them against the label.", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium)
     }
 }

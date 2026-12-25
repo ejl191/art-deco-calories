@@ -41,6 +41,8 @@ class FoodsTest {
         assertEquals("Crème brûlée", first("creme brul"))
         assertEquals("Apple, raw", first("apple"))
         assertEquals(listOf("Pineapple, raw"), library.search("pineap").map { it.name })
+        for ((one, many) in listOf("egg" to "eggs", "berry" to "berries", "cookie" to "cookies", "fry" to "fries", "peach" to "peaches", "tomato" to "tomatoes", "sandwich" to "sandwiches", "cheese" to "cheeses"))
+            assertEquals(FoodSearch.root(one), FoodSearch.root(many))
         assertNull(first("apple zebra"))
         assertNull(first(" "))
     }
